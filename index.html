@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="es-UY">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Amigo invisible · Navidad</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#15594d,#062e2b) fixed;color:#fff5dc;text-align:center;font:17px/1.5 system-ui;min-height:100vh;padding:38px 16px}
+main{max-width:510px;margin:auto}small{letter-spacing:4px;color:#ffda8d;font-weight:700}h1,h2{font:normal clamp(36px,8vw,57px)/1.1 Georgia;margin:15px 0}h2{font-size:33px}p{margin:12px auto 22px}section{background:#fff8e9;color:#123f36;border-radius:25px;padding:24px;margin:26px auto;box-shadow:0 14px 45px #001c1b55}
+button,a{display:inline-block;background:#b82f37;color:white;border:0;border-radius:30px;padding:14px 21px;cursor:pointer;font:bold 16px system-ui;text-decoration:none}button:hover,a:hover{filter:brightness(1.1)}button:disabled{opacity:.65}textarea,input{font:inherit;width:100%;padding:12px;border:1px solid #a5b8ab;border-radius:12px;margin:10px 0;background:white;color:#123f36}
+label{display:block;text-align:left;font-weight:bold}footer{font-size:14px;color:#ffdfa4}div{overflow-wrap:anywhere}.row{border-top:1px solid #daceb6;padding:14px 0}.row button,.row a{font-size:14px;padding:11px;margin:3px}.row a{background:#116452}#error{color:#a92430}#wheel{width:min(70vw,286px);aspect-ratio:1;margin:auto;position:relative;border:8px double #ffda8d;border-radius:50%;background:repeating-conic-gradient(from -22.5deg,#bb3440 0 45deg,#ffebc6 45deg 90deg,#197565 90deg 135deg,#ffebc6 135deg 180deg);box-shadow:0 10px 35px #001a18;transition:transform 3.5s cubic-bezier(.15,.65,.08,1)}
+#wheel span{position:absolute;inset:5%;font-size:30px}#wheel:after{content:'✦';position:absolute;inset:34%;border-radius:50%;background:#083933;border:4px solid #ffda8d;display:grid;place-items:center;font-size:36px;color:#ffda8d}.pointer{color:#ffda8d;font-size:40px;position:relative;z-index:1;margin-bottom:-24px}#spin{margin:28px auto}#result{font:bold 36px Georgia;color:#ac2831;margin:10px}#new{background:transparent;color:#164b42;text-decoration:underline}
+img,.avatar{width:68px;height:68px;border-radius:50%;object-fit:cover;background:#eedfc1;display:inline-grid;place-items:center;vertical-align:middle;margin:6px;font-size:28px}
+.photo{display:flex;align-items:center;text-align:left;border-top:1px solid #ded3bf;padding:8px 0;gap:8px}.photo div{flex:1;min-width:0}.photo input{font-size:13px;padding:5px}.photo button{padding:5px 10px;font-size:13px}#portrait{width:100px;height:100px;border:4px solid #efca70} [hidden]{display:none!important}
+</style>
+<main>
+<small>✦ NAVIDAD ✦</small>
+<h1>Amigo invisible</h1>
+<div id="setup" hidden>
+<p>Armá el grupo y compartí una invitación privada con cada persona.</p>
+<section>
+<label for="names">Participantes · uno por línea</label>
+<textarea id="names" rows="6" placeholder="Sofía&#10;Martín&#10;Valentina&#10;Diego"></textarea>
+<details id="picker"><summary>📷 Agregar fotos (opcional)</summary><p>Usá retratos centrados. Cada miniatura viaja en el enlace de quien le regala a esa persona.</p><div id="photos"></div></details><br>
+<div id="error" role="alert"></div>
+<button id="draw">Sortear y crear enlaces</button>
+</section>
+<footer>Incluite si también jugás. Cada persona da y recibe un regalo. Nadie se saca a sí mismo.</footer>
+</div>
+<div id="admin" hidden>
+<section><h2>¡Sorteo listo!</h2>
+<p>Mandá cada enlace por privado. Cualquiera que lo tenga puede ver ese resultado.</p>
+<button id="backup">Guardar copia de los enlaces</button>
+<p id="status"></p><div id="list"></div>
+<button id="new">Armar otro grupo</button></section>
+<footer>Conservá la copia en privado para reenviar los mismos enlaces. Los enlaces anteriores siguen funcionando.</footer>
+</div>
+<div id="guest" hidden>
+<h2 id="hello"></h2>
+<p>¿A quién le vas a regalar esta Navidad?</p>
+<div class="pointer">▼</div><div id="wheel" aria-hidden="true"></div>
+<button id="spin">Girar la ruleta</button>
+<section id="reveal" hidden aria-live="polite">Te toca regalarle a<br><img hidden id="portrait" alt=""><div id="result"></div>¡Guardá el secreto! 🤫</section>
+<footer>Tu enlace siempre muestra el mismo resultado.</footer>
+</div>
+<p id="invalid" hidden>Este enlace está incompleto. Pedile a quien organizó el sorteo que te lo reenvíe.</p>
+</main>
+<script>
+const el=id=>document.getElementById(id),show=id=>el(id).hidden=false,key='navidad-grupo-v1'
+const pictures=new Map()
+const participants=()=>el('names').value.split('\n').map(x=>x.trim().normalize().replace(/\s+/g,' ')).filter(Boolean)
+async function thumbnail(file){
+ const bitmap=await createImageBitmap(file)
+ const side=Math.min(bitmap.width,bitmap.height),canvas=document.createElement('canvas')
+ try{
+ for(const size of [112,88,72,56,40,32]){
+ canvas.width=canvas.height=size
+ const ctx=canvas.getContext('2d')
+ ctx.imageSmoothingQuality='high'
+ ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,size,size)
+ for(const quality of [.72,.48,.3]){
+ const data=canvas.toDataURL('image/webp',quality)
+ const url=data.startsWith('data:image/webp;')?data:canvas.toDataURL('image/jpeg',quality)
+ if(url.length<=1250)return url
+ }
+ }
+ throw Error()
+ }finally{bitmap.close()}
+}
+function photos(){
+ el('photos').replaceChildren()
+ const people=new Set(participants())
+ if(!people.size)el('photos').textContent='Primero escribí los nombres.'
+ for(const name of people){
+ const row=document.createElement('div'),box=document.createElement('div'),input=document.createElement('input'),remove=document.createElement('button'),pic=document.createElement(pictures.has(name)?'img':'span')
+ row.className='photo'
+ if(pictures.has(name))pic.src=pictures.get(name)
+ else{pic.className='avatar';pic.textContent=Array.from(name)[0]}
+ box.textContent=name
+ input.type='file';input.accept='image/*';input.setAttribute('aria-label','Foto de '+name)
+ input.onchange=async()=>{
+ if(!input.files.length)return
+ el('draw').disabled=el('names').disabled=true
+ el('picker').inert=true
+ el('error').textContent='Preparando foto…'
+ try{pictures.set(name,await thumbnail(input.files[0]));el('error').textContent='';photos()}
+ catch{el('error').textContent='No pude leer la foto. Probá con JPG o PNG.'}
+ finally{el('draw').disabled=el('names').disabled=el('picker').inert=false}
+ }
+ box.append(input)
+ if(pictures.has(name)){remove.textContent='Quitar';remove.onclick=()=>{pictures.delete(name);photos()};box.append(remove)}
+ row.append(pic,box);el('photos').append(row)
+ }
+}
+el('names').oninput=photos
+el('picker').ontoggle=photos
+function randomBelow(n){
+ const a=new Uint32Array(1),limit=2**32-2**32%n
+ do{crypto.getRandomValues(a)}while(a[0]>=limit)
+ return a[0]%n
+}
+function assign(names){
+ let a
+ do{
+ a=names.slice()
+ for(let i=a.length-1;i>0;i--){
+ const j=randomBelow(i+1)
+ ;[a[i],a[j]]=[a[j],a[i]]
+ }
+ }while(a.some((v,i)=>v===names[i]))
+ return names.map((v,i)=>pictures.has(a[i])?[v,a[i],pictures.get(a[i])]:[v,a[i]])
+}
+function link(pair){
+ const [giver,receiver,photo]=pair
+ return location.href.split('#')[0]+'#'+btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify([giver,receiver])))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')+(photo?'~'+(photo.includes('webp;')?'w':'j')+photo.split(',')[1].replaceAll('+','-').replaceAll('/','_').replace(/=+$/,''):'')
+}
+function admin(group){
+ el('setup').hidden=true
+ show('admin')
+ el('list').replaceChildren()
+ el('status').textContent='Guardá una copia antes de cerrar la página.'
+ try{localStorage.setItem(key,JSON.stringify(group))}catch{el('status').textContent='No se pudo guardar en este navegador. Descargá la copia ahora.'}
+ let lines=[]
+ for(const pair of group){
+ const url=link(pair),row=document.createElement('div'),title=document.createElement('strong'),copy=document.createElement('button'),wa=document.createElement('a')
+ lines.push(pair[0]+' — '+url)
+ row.className='row'
+ const own=group.find(entry=>entry[1]===pair[0])?.[2]
+ if(own){const img=document.createElement('img');img.src=own;row.append(img)}
+ title.textContent=pair[0]
+ copy.textContent='Copiar enlace'
+ copy.onclick=async()=>{
+ try{await navigator.clipboard.writeText(url);copy.textContent='Copiado ✓'}catch{prompt('Copiá este enlace',url)}
+ }
+ wa.textContent='WhatsApp'
+ wa.target='_blank';wa.rel='noopener noreferrer'
+ wa.href='https://wa.me/?text='+encodeURIComponent('¡Hola, '+pair[0]+'! 🎄 Este es tu enlace privado del amigo invisible. Guardalo y no lo compartas.\n'+url)
+ row.append(title,document.createElement('br'),copy,wa)
+ el('list').append(row)
+ }
+ el('backup').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([lines.join('\n\n')],{type:'text/plain;charset=utf-8'}))
+ a.download='invitaciones-privadas.txt';a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ }
+}
+el('new').onclick=()=>{
+ if(confirm('¿Guardaste la copia? Al crear otro sorteo se reemplazará la lista de este navegador. Los enlaces enviados seguirán activos.')){
+ el('admin').hidden=true;show('setup');el('names').value='';pictures.clear();photos()
+ }
+}
+el('draw').onclick=()=>{
+ const names=el('names').value.split('\n').map(x=>x.trim().normalize().replace(/\s+/g,' ')).filter(Boolean)
+ let error=''
+ if(names.length<2)error='Agregá al menos dos personas.'
+ else if(names.some(n=>n.length>60))error='Usá nombres de hasta 60 caracteres.'
+ else if(new Set(names.map(n=>n.toLowerCase())).size!==names.length)error='Hay nombres repetidos. Agregá apellidos o iniciales.'
+ el('error').textContent=error
+ if(!error)admin(assign(names))
+}
+function guest(){
+ try{
+ const pair=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(location.hash.slice(1).split('~')[0].replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))))
+ if(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||!pair.every(n=>typeof n==='string'&&n.length&&n.length<=60))throw Error()
+ el('hello').textContent='¡Hola, '+pair[0]+'!'
+ show('guest')
+ for(let i=0;i<8;i++){
+ const s=document.createElement('span')
+ s.textContent=['🎁','🎄','⭐','🔔','🎅','❄️','🧸','🍬'][i]
+ s.style.transform='rotate('+45*i+'deg)'
+ el('wheel').append(s)
+ }
+ el('spin').onclick=()=>{
+ el('spin').disabled=true
+ const fast=matchMedia('(prefers-reduced-motion: reduce)').matches
+ if(!fast)el('wheel').style.transform='rotate('+(1800+45*randomBelow(8))+'deg)'
+ setTimeout(()=>{
+ el('spin').hidden=true
+ const photo=location.hash.split('~')[1]
+ if(photo&&/^[wj][a-zA-Z0-9_-]+$/.test(photo)){
+ el('portrait').src='data:image/'+(photo[0]==='w'?'webp':'jpeg')+';base64,'+photo.slice(1).replaceAll('-','+').replaceAll('_','/')
+ show('portrait')
+ }
+ el('result').textContent=pair[1];show('reveal')
+ el('reveal').scrollIntoView({block:'nearest'})
+ },fast?0:3550)
+ }
+ }catch{show('invalid')}
+}
+window.onhashchange=()=>location.reload()
+if(location.hash)guest()
+else{
+ let saved
+ try{saved=JSON.parse(localStorage.getItem(key))}catch{}
+ if(saved)admin(saved)
+ else show('setup')
+ if(location.protocol==='file:')el('status').before('Vista local. Publicá index.html y hacé el sorteo desde la web para compartirlo por internet.')
+}
+</script>
+</html>
